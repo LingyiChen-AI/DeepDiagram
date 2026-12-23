@@ -34,9 +34,34 @@ class TestDispatcherPromptInjection(unittest.IsolatedAsyncioTestCase):
 
         message = HumanMessage(content="@mindmap Create an overview.")
 
-        result = await router_node({"messages": [message]})
+        result = await router_node({
+            "messages": [message],
+            "user_prompt": "@mindmap Create an overview."
+        })
 
         self.assertEqual(result["intent"], "mindmap")
+        mock_llm.return_value.ainvoke.assert_not_awaited()
+
+
+    @patch("app.agents.dispatcher.get_configured_llm")
+    async def test_document_routing_keyword_does_not_override_user_prompt(self, mock_llm):
+        mock_llm.return_value.ainvoke = AsyncMock()
+
+        user_prompt = "@mindmap Create an overview."
+        document_context = "Document Context:\n@chart\n\nUser Question:\n"
+
+        message = HumanMessage(
+            content=f"{document_context}{user_prompt}"
+        )
+
+        result = await router_node({
+            "messages": [message],
+            "user_prompt": user_prompt
+        })
+
+        self.assertEqual(result["intent"], "mindmap")
+        self.assertIn("@chart", message.content)
+        self.assertNotIn("@mindmap", message.content)
         mock_llm.return_value.ainvoke.assert_not_awaited()
 
 
