@@ -16,9 +16,15 @@ async def router_node(state: AgentState):
     
     # 0. Check for explicit @agent routing
     explicit_intent = None
-    if isinstance(last_message, HumanMessage) and isinstance(last_message.content, str):
-        content = last_message.content.lower().strip()
-        
+    user_prompt = state.get("user_prompt")
+
+    if (
+        isinstance(last_message, HumanMessage)
+        and isinstance(last_message.content, str)
+        and isinstance(user_prompt, str)
+    ):
+        content = user_prompt.lower().strip()
+
         # Explicit mapping
         mappings = {
             "@mindmap": "mindmap",
@@ -30,17 +36,33 @@ async def router_node(state: AgentState):
             "@drawio": "drawio",
             "@infographic": "infographic"
         }
-        
+
         for keyword, intent_name in mappings.items():
             if keyword in content:
                 explicit_intent = intent_name
+
                 # Clean the keyword from the message so the agent doesn't see it
                 # We update the original message object content for the downstream agent
-                cleaned = re.sub(rf"{keyword}\s*", "", last_message.content, flags=re.IGNORECASE).strip()
+                cleaned = re.sub(
+                    re.escape(keyword) + r"\s*",
+                    "",
+                    user_prompt,
+                    flags=re.IGNORECASE
+                ).strip()
+
                 if not cleaned:
                     cleaned = f"Generate a default {intent_name} diagram."
-                last_message.content = cleaned
-                print(f"DEBUG ROUTER | Explicit Routing Triggered: {keyword} -> {intent_name} | Cleaned: {last_message.content}")
+
+                # Only clean the actual user prompt, not the document context
+                prompt_index = last_message.content.rfind(user_prompt)
+                if prompt_index != -1:
+                    last_message.content = (
+                        last_message.content[:prompt_index]
+                        + cleaned
+                        + last_message.content[prompt_index + len(user_prompt):]
+                    )
+
+                print(f"DEBUG ROUTER | Explicit Routing Triggered: {keyword} -> {intent_name} | Cleaned: {cleaned}")
                 break
 
     agent_descriptions = {

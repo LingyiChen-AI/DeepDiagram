@@ -439,6 +439,7 @@ async def event_generator(request: ChatRequest, db: AsyncSession) -> AsyncGenera
 
     inputs = {
         "messages": full_messages,
+        "user_prompt": request.prompt,
         "model_config": {
             "model_id": request.model_id,
             "api_key": request.api_key,
