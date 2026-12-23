@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 
 
-# Logger-Abhängigkeit ebenfalls isolieren.
+# Isolate the logger dependency as well.
 logger_module = types.ModuleType("app.core.logger")
 logger_module.logger = types.SimpleNamespace(
     error=lambda *args, **kwargs: None,
@@ -15,7 +15,7 @@ logger_module.logger = types.SimpleNamespace(
 )
 sys.modules["app.core.logger"] = logger_module
 
-# LangChain-Abhängigkeiten für diesen isolierten Test ersetzen.
+# Replace LangChain dependencies for this isolated test.
 llm_module = types.ModuleType("app.core.llm")
 llm_module.get_llm = lambda *args, **kwargs: None
 llm_module.get_time_instructions = lambda: ""
