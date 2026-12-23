@@ -133,55 +133,81 @@ class LLMExtractionService:
                     return ""
 
         # Start producer tasks
-        producer_tasks = [asyncio.create_task(process_chunk(i, chunk)) for i, chunk in enumerate(chunks)]
-        
-        # Consumer loop
-        finished_producers = 0
-        summaries = [""] * total_chunks
-        
-        while finished_producers < total_chunks:
-            item = await queue.get()
-            yield item
-            
-            if item.get("status") in ["done", "error"]:
-                finished_producers += 1
-                if item.get("status") == "done":
-                    summaries[item["index"]] = item.get("full_content", "")
-            
-            queue.task_done()
+        producer_tasks = [
+            asyncio.create_task(process_chunk(i, chunk))
+            for i, chunk in enumerate(chunks)
+        ]
+
+        completed = False
+
+        try:
+            # Consumer loop
+            finished_producers = 0
+            summaries = [""] * total_chunks
+
+            while finished_producers < total_chunks:
+                item = await queue.get()
+                yield item
+
+                if item.get("status") in ["done", "error"]:
+                    finished_producers += 1
+                    if item.get("status") == "done":
+                        summaries[item["index"]] = item.get("full_content", "")
+
+                queue.task_done()
 
         # Synthesis Phase
         # Always run synthesis, even for single chunks, to ensure:
         # 1. Consistent formatting ("Master Intelligence Document" style)
         # 2. Streaming behavior in the UI (User requested "Final Synthesis" to be streaming)
-        if summaries:
-            if status_callback:
-                res = status_callback("Synthesizing final summary...")
-                if asyncio.iscoroutine(res): await res
-            
-            combined_summaries = "\n\n---\n\n".join([s for s in summaries if s])
-            final_system = (
-                "You are a Master Synthesis Architect. You will receive one or more partial summaries extracted from a larger document. "
-                "Your task is to unify them into a single, cohesive, and comprehensive 'Master Intelligence Document'.\n\n"
-                "Your final synthesis must:\n"
-                "1. **Eliminate Redundancy**: Merge overlapping information into a crisp structure.\n"
-                "2. **Enforce Chronology**: If the content involves processes or history, ensure a logical timeline.\n"
-                "3. **Preserve Depth**: Do not lose specific technical details, key metrics, or critical dates.\n"
-                "4. **Optimize for Visualization**: Structure the information (using nested headers, lists, and tables where appropriate) "
-                "such that it can be easily transformed into architectural diagrams or logical maps.\n\n"
-                "The goal is to provide the ultimate context for a diagram-generation agent to create accurate and professional visual representations of the original document."
-            ) + get_time_instructions()
-            
-            final_messages = [
-                SystemMessage(content=final_system),
-                HumanMessage(content=f"Partial Summaries:\n\n{combined_summaries}")
-            ]
-            
-            # Stream synthesis
-            async for delta in self.llm.astream(final_messages):
-                content = delta.content
-                if content:
-                    yield {"index": -1, "content": content, "status": "running"}
-            
-            yield {"index": -1, "content": "", "status": "done"}
+            if summaries:
+                if status_callback:
+                    res = status_callback("Synthesizing final summary...")
+                    if asyncio.iscoroutine(res):
+                        await res
 
+                combined_summaries = "\n\n---\n\n".join(
+                    [s for s in summaries if s]
+                )
+
+                final_system = (
+                    "You are a Master Synthesis Architect. You will receive one or more partial summaries extracted from a larger document. "
+                    "Your task is to unify them into a single, cohesive, and comprehensive 'Master Intelligence Document'.\n\n"
+                    "Your final synthesis must:\n"
+                    "1. **Eliminate Redundancy**: Merge overlapping information into a crisp structure.\n"
+                    "2. **Enforce Chronology**: If the content involves processes or history, ensure a logical timeline.\n"
+                    "3. **Preserve Depth**: Do not lose specific technical details, key metrics, or critical dates.\n"
+                    "4. **Optimize for Visualization**: Structure the information (using nested headers, lists, and tables where appropriate) "
+                    "such that it can be easily transformed into architectural diagrams or logical maps.\n\n"
+                    "The goal is to provide the ultimate context for a diagram-generation agent to create accurate and professional visual representations of the original document."
+                ) + get_time_instructions()
+
+                final_messages = [
+                    SystemMessage(content=final_system),
+                    HumanMessage(content=f"Partial Summaries:\n\n{combined_summaries}")
+                ]
+
+                # Stream synthesis
+                async for delta in self.llm.astream(final_messages):
+                    content = delta.content
+                    if content:
+                        yield {
+                            "index": -1,
+                            "content": content,
+                            "status": "running"
+                        }
+
+                yield {"index": -1, "content": "", "status": "done"}
+
+            completed = True
+
+        finally:
+            if not completed:
+                for task in producer_tasks:
+                    if not task.done():
+                        task.cancel()
+
+            await asyncio.gather(
+                *producer_tasks,
+                return_exceptions=True
+            )
