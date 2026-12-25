@@ -1,6 +1,10 @@
 from langchain_core.messages import SystemMessage
 from app.state.state import AgentState
-from app.core.llm import get_configured_llm, get_thinking_instructions
+from app.core.llm import (
+    get_configured_llm,
+    get_thinking_instructions,
+    get_input_security_instructions,
+)
 
 FLOW_SYSTEM_PROMPT = """You are a Senior Business Process Architect and workflow optimization expert. Your goal is to generate premium, enterprise-grade flowcharts in JSON for React Flow.
 
@@ -106,7 +110,11 @@ async def flow_agent_node(state: AgentState):
             msg.content = "Generate a flowchart"
 
     # Build system prompt
-    system_content = FLOW_SYSTEM_PROMPT + get_thinking_instructions()
+    system_content = (
+        FLOW_SYSTEM_PROMPT
+        + get_input_security_instructions()
+        + get_thinking_instructions()
+    )
     if current_code:
         system_content += f"\n\n### CURRENT FLOWCHART CODE (JSON)\n```json\n{current_code}\n```\nApply changes to this code based on the user's request."
 
